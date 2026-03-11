@@ -281,11 +281,18 @@ def main():
     def fmt_repo(name, branch):
         suffix = f":{branch}"
         dup = f" [{duplicate_labels[name]}]" if name in duplicate_labels else ""
-        plain = name + suffix + dup
-        if branch in DEFAULT_BRANCHES:
-            colored = colorize(name, BOLD) + colorize(suffix, DIM) + dup
+        full_plain = name + suffix + dup
+        if len(full_plain) > 25:
+            plain = f"{name}{dup}\n    {suffix}"
+            colored1 = colorize(name, BOLD) + dup
+            colored2 = "    " + (colorize(suffix, DIM) if branch in DEFAULT_BRANCHES else suffix)
+            colored = colored1 + "\n" + colored2
         else:
-            colored = colorize(name, BOLD) + suffix + dup
+            plain = full_plain
+            if branch in DEFAULT_BRANCHES:
+                colored = colorize(name, BOLD) + colorize(suffix, DIM) + dup
+            else:
+                colored = colorize(name, BOLD) + suffix + dup
         return plain, colored
 
     def format_rows(subset):
@@ -306,7 +313,7 @@ def main():
         for table in all_tables:
             for row in table:
                 for col_index, (plain, _) in enumerate(row):
-                    widths[col_index] = max(widths[col_index], len(plain))
+                    widths[col_index] = max(widths[col_index], max(len(p) for p in plain.split("\n")))
         return widths
 
     def print_section(label, table, widths):
@@ -321,10 +328,24 @@ def main():
             for i in range(len(HEADERS))
         ))
         for row in table:
-            parts = []
-            for col_index, (plain, colored) in enumerate(row):
-                parts.append(colored + " " * (widths[col_index] - len(plain)))
-            print(COLUMN_SEPARATOR.join(parts))
+            repo_plain, repo_colored = row[0]
+            if "\n" in repo_colored:
+                p1, p2 = repo_plain.split("\n")
+                c1, c2 = repo_colored.split("\n")
+                print(c1)
+                second_col = c2 + " " * (widths[0] - len(p2))
+                other_cols = [
+                    colored + " " * (widths[i] - len(plain))
+                    for i, (plain, colored) in enumerate(row[1:], 1)
+                ]
+                print(COLUMN_SEPARATOR.join([second_col] + other_cols))
+            else:
+                first_col = repo_colored + " " * (widths[0] - len(repo_plain))
+                other_cols = [
+                    colored + " " * (widths[i] - len(plain))
+                    for i, (plain, colored) in enumerate(row[1:], 1)
+                ]
+                print(COLUMN_SEPARATOR.join([first_col] + other_cols))
 
     if github_user:
         owned = [(name, data, owner, url) for name, data, owner, url in rows
