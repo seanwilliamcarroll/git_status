@@ -15,15 +15,15 @@ GREEN  = "\033[32m"
 YELLOW = "\033[33m"
 RED    = "\033[31m"
 
-def c(text, *codes):
+def colorize(text, *codes):
     return "".join(codes) + str(text) + RESET
 
 # ── Git / GitHub helpers ──────────────────────────────────────────────────────
 
 def run_git(args, cwd=None):
     try:
-        r = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True)
-        return r.stdout.strip(), r.stderr.strip(), r.returncode
+        result = subprocess.run(["git"] + args, cwd=cwd, capture_output=True, text=True)
+        return result.stdout.strip(), result.stderr.strip(), result.returncode
     except PermissionError:
         return "", "", 1
 
@@ -33,14 +33,14 @@ def is_git_repo(path):
 
 def get_github_user():
     """Return the GitHub username from git config or the gh CLI, or None."""
-    out, _, rc = run_git(["config", "--global", "github.user"])
-    if rc == 0 and out:
-        return out
+    stdout, _, rc = run_git(["config", "--global", "github.user"])
+    if rc == 0 and stdout:
+        return stdout
     try:
-        r = subprocess.run(["gh", "api", "user", "--jq", ".login"],
-                           capture_output=True, text=True)
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
+        result = subprocess.run(["gh", "api", "user", "--jq", ".login"],
+                                capture_output=True, text=True)
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
     except FileNotFoundError:
         pass
     return None
@@ -72,28 +72,27 @@ def find_repos(base, directory, depth_remaining=None, counter=None):
 
 def get_remote_url(path):
     """Return the raw origin remote URL, or None."""
-    out, _, rc = run_git(["remote", "get-url", "origin"], cwd=path)
-    return out if rc == 0 and out else None
+    stdout, _, rc = run_git(["remote", "get-url", "origin"], cwd=path)
+    return stdout if rc == 0 and stdout else None
 
-def get_repo_owner(path):
-    """Return the GitHub owner extracted from the origin remote URL, or None."""
-    out = get_remote_url(path)
-    if not out:
+def owner_from_remote_url(remote_url):
+    """Extract the GitHub owner from a remote URL, or return None."""
+    if not remote_url:
         return None
     # git@github.com:owner/repo.git
-    if out.startswith("git@github.com:"):
-        parts = out[len("git@github.com:"):].split("/")
+    if remote_url.startswith("git@github.com:"):
+        parts = remote_url[len("git@github.com:"):].split("/")
         return parts[0] if parts else None
     # https://github.com/owner/repo.git
-    if "github.com/" in out:
-        return out.split("github.com/", 1)[1].split("/")[0]
+    if "github.com/" in remote_url:
+        return remote_url.split("github.com/", 1)[1].split("/")[0]
     return None
 
 def check_repo(path):
     stdout, _, _ = run_git(["status", "--porcelain"], path)
     lines = stdout.splitlines() if stdout else []
-    n_modified  = sum(1 for l in lines if not l.startswith("??"))
-    n_untracked = sum(1 for l in lines if l.startswith("??"))
+    modified_count  = sum(1 for line in lines if not line.startswith("??"))
+    untracked_count = sum(1 for line in lines if line.startswith("??"))
 
     _, _, rc = run_git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], path)
     has_upstream = rc == 0
@@ -102,53 +101,73 @@ def check_repo(path):
     no_upstream = False
 
     if has_upstream:
-        out, _, _ = run_git(["rev-list", "@{u}..HEAD", "--count"], path)
-        ahead = int(out) if out.isdigit() else 0
-        out, _, _ = run_git(["rev-list", "HEAD..@{u}", "--count"], path)
-        behind = int(out) if out.isdigit() else 0
+        ahead_output, _, _ = run_git(["rev-list", "@{u}..HEAD", "--count"], path)
+        ahead = int(ahead_output) if ahead_output.isdigit() else 0
+        behind_output, _, _ = run_git(["rev-list", "HEAD..@{u}", "--count"], path)
+        behind = int(behind_output) if behind_output.isdigit() else 0
     else:
-        log, _, rc = run_git(["log", "--oneline", "-1"], path)
-        no_upstream = rc == 0 and bool(log)
+        log_output, _, rc = run_git(["log", "--oneline", "-1"], path)
+        no_upstream = rc == 0 and bool(log_output)
 
     return dict(
-        modified=n_modified, untracked=n_untracked,
+        modified=modified_count, untracked=untracked_count,
         ahead=ahead, behind=behind, no_upstream=no_upstream,
     )
 
-# ── Cell formatters ───────────────────────────────────────────────────────────
+# ── Cell formatters ──────────────────────────────────────────────────────────
 # Each returns (plain_text, colored_text). Plain text is used for column width
 # calculations; colored text is what gets printed.
 
-def fmt_modified(n):
-    if n == 0:
-        return "✔", c("✔", GREEN)
-    s = f"{n} modified"
-    return s, c(s, YELLOW)
+def fmt_modified(count):
+    if count == 0:
+        return "✔", colorize("✔", GREEN)
+    text = f"{count} modified"
+    return text, colorize(text, YELLOW)
 
-def fmt_untracked(n):
-    if n == 0:
-        return "✔", c("✔", GREEN)
-    s = f"{n} untracked"
-    return s, c(s, YELLOW)
+def fmt_untracked(count):
+    if count == 0:
+        return "✔", colorize("✔", GREEN)
+    text = f"{count} untracked"
+    return text, colorize(text, YELLOW)
 
 def fmt_remote(ahead, no_upstream):
     if no_upstream:
-        s = "no upstream"
-        return s, c(s, DIM)
+        text = "no upstream"
+        return text, colorize(text, DIM)
     if ahead is None or ahead == 0:
-        return "✔", c("✔", GREEN)
-    s = f"{ahead} unpushed"
-    return s, c(s, RED)
+        return "✔", colorize("✔", GREEN)
+    text = f"{ahead} unpushed"
+    return text, colorize(text, RED)
 
 def fmt_behind(behind):
     if behind is None:
-        return "–", c("–", DIM)
+        return "–", colorize("–", DIM)
     if behind == 0:
-        return "✔", c("✔", GREEN)
-    s = f"{behind} behind"
-    return s, c(s, YELLOW)
+        return "✔", colorize("✔", GREEN)
+    text = f"{behind} behind"
+    return text, colorize(text, YELLOW)
 
-# ── Main ──────────────────────────────────────────────────────────────────────
+# ── Duplicate remote detection ───────────────────────────────────────────────
+
+def build_duplicate_labels(rows):
+    """Given rows of (name, data, owner, remote_url), return a dict mapping
+    repo name -> group number for repos that share a remote URL with at least
+    one other repo. Repos with unique or no remotes are omitted from the dict.
+    """
+    url_counts = Counter(url for _, _, _, url in rows if url is not None)
+    duplicated_urls = {url for url, count in url_counts.items() if count > 1}
+
+    group_number_by_url = {}
+    label_by_name = {}
+    for name, _, _, url in rows:
+        if url in duplicated_urls:
+            if url not in group_number_by_url:
+                group_number_by_url[url] = len(group_number_by_url) + 1
+            label_by_name[name] = group_number_by_url[url]
+
+    return label_by_name
+
+# ── Main ─────────────────────────────────────────────────────────────────────
 
 def main():
     parser = argparse.ArgumentParser(
@@ -190,74 +209,64 @@ def main():
 
     github_user = get_github_user()
 
-    # Gather data; attach owner and remote URL for grouping
     rows = []
     for name, path in repos:
         data = check_repo(path)
-        owner = get_repo_owner(path)
         remote_url = get_remote_url(path)
+        owner = owner_from_remote_url(remote_url)
         rows.append((name, data, owner, remote_url))
 
-    # Assign duplicate markers: repos sharing a remote URL get the same [N]
-    url_counts = Counter(r[3] for r in rows if r[3] is not None)
-    dup_urls = {url for url, count in url_counts.items() if count > 1}
-    dup_index = {}
-    dup_label = {}
-    for name, _, _, url in rows:
-        if url in dup_urls and url not in dup_index:
-            dup_index[url] = len(dup_index) + 1
-        if url in dup_index:
-            dup_label[name] = dup_index[url]
+    duplicate_labels = build_duplicate_labels(rows)
 
     def display_name(name):
-        if name in dup_label:
-            return f"{name} [{dup_label[name]}]"
+        if name in duplicate_labels:
+            return f"{name} [{duplicate_labels[name]}]"
         return name
 
+    COLUMN_SEPARATOR = "  "
+    HEADERS = ["repo", "changes", "untracked", "remote", "behind"]
+
     def make_table(subset):
-        HEADERS = ["repo", "changes", "untracked", "remote", "behind"]
         table = [
             (
                 display_name(name),
-                fmt_modified(d["modified"]),
-                fmt_untracked(d["untracked"]),
-                fmt_remote(d["ahead"], d["no_upstream"]),
-                fmt_behind(d["behind"]),
+                fmt_modified(data["modified"]),
+                fmt_untracked(data["untracked"]),
+                fmt_remote(data["ahead"], data["no_upstream"]),
+                fmt_behind(data["behind"]),
             )
-            for name, d, _, _ in subset
+            for name, data, _, _ in subset
         ]
-        widths = [len(h) for h in HEADERS]
+        widths = [len(header) for header in HEADERS]
         for row in table:
             widths[0] = max(widths[0], len(row[0]))
-            for i, (plain, _) in enumerate(row[1:], 1):
-                widths[i] = max(widths[i], len(plain))
-        return HEADERS, table, widths
-
-    SEP = "  "
+            for col_index, (plain, _) in enumerate(row[1:], 1):
+                widths[col_index] = max(widths[col_index], len(plain))
+        return table, widths
 
     def print_section(label, subset):
         if not subset:
             return
-        HEADERS, table, widths = make_table(subset)
-        total_w = sum(widths) + len(SEP) * (len(HEADERS) - 1)
-        # Section heading
+        table, widths = make_table(subset)
+        total_width = sum(widths) + len(COLUMN_SEPARATOR) * (len(HEADERS) - 1)
+
         heading = f"── {label} "
-        print(c(heading + "─" * max(0, total_w - len(heading)), DIM))
-        # Column headers
-        print(SEP.join(c(HEADERS[i].upper().ljust(widths[i]), BOLD, DIM)
-                       for i in range(len(HEADERS))))
-        # Rows
-        for name, *cols in table:
-            parts = [c(name.ljust(widths[0]), BOLD)]
-            for i, (plain, colored) in enumerate(cols):
-                parts.append(colored + " " * (widths[i + 1] - len(plain)))
-            print(SEP.join(parts))
+        print(colorize(heading + "─" * max(0, total_width - len(heading)), DIM))
+        print(COLUMN_SEPARATOR.join(
+            colorize(HEADERS[i].upper().ljust(widths[i]), BOLD, DIM)
+            for i in range(len(HEADERS))
+        ))
+        for repo_name, *columns in table:
+            parts = [colorize(repo_name.ljust(widths[0]), BOLD)]
+            for col_index, (plain, colored) in enumerate(columns):
+                parts.append(colored + " " * (widths[col_index + 1] - len(plain)))
+            print(COLUMN_SEPARATOR.join(parts))
 
     if github_user:
-        owned = [(n, d, o, u) for n, d, o, u in rows
-                 if o is None or o.lower() == github_user.lower()]
-        other = [(n, d, o, u) for n, d, o, u in rows
-                 if o is not None and o.lower() != github_user.lower()]
+        owned = [(name, data, owner, url) for name, data, owner, url in rows
+                 if owner is None or owner.lower() == github_user.lower()]
+        other = [(name, data, owner, url) for name, data, owner, url in rows
+                 if owner is not None and owner.lower() != github_user.lower()]
         print_section(github_user, owned)
         if owned and other:
             print()
