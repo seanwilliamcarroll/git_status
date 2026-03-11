@@ -5,8 +5,9 @@ Scan a directory for git repos and report their status at a glance.
 For each repo found, shows:
 - **Changes** — staged/unstaged modifications to tracked files
 - **Untracked** — files not in `.gitignore`
-- **Remote** — unpushed commits or missing upstream
-- **Behind** — commits behind the remote tracking branch
+- **Remote** — whether the repo has a configured remote (shows the comparison ref if it differs from `origin/<branch>`)
+- **Unpushed** — commits ahead of the remote branch
+- **Behind** — commits behind the remote branch
 
 Repos are grouped by ownership (yours vs. others) using your GitHub username from `git config --global github.user` or the `gh` CLI. Repos sharing the same remote URL are annotated with a matching `[N]` marker.
 

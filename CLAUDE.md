@@ -20,8 +20,8 @@ There is no build step, test suite, or linter configured.
 Everything lives in `git_status.py`. Key sections:
 
 - **Git helpers** — `run_git()` wraps subprocess calls; `find_repos()` handles recursive directory traversal with depth limiting and a progress counter
-- **Data collection** — `check_repo()` runs `git status --porcelain` and `git rev-list` to gather modified/untracked/ahead/behind counts; `get_remote_url()` and `owner_from_remote_url()` parse origin URLs for ownership grouping
-- **Cell formatters** — `fmt_modified()`, `fmt_untracked()`, `fmt_remote()`, `fmt_behind()` each return `(plain_text, colored_text)` tuples; plain text is used for column width calculation, colored text for display
+- **Data collection** — `check_repo()` runs `git status --porcelain` and `git rev-list` to gather modified/untracked/ahead/behind counts, with a three-tier fallback for ahead/behind: tracking upstream (`@{u}`), then `origin/<branch>`, then merge-base with `origin/main`; `get_remote_url()` and `owner_from_remote_url()` parse origin URLs for ownership grouping
+- **Cell formatters** — `fmt_modified()`, `fmt_untracked()`, `fmt_has_remote()`, `fmt_unpushed()`, `fmt_behind()` each return `(plain_text, colored_text)` tuples; plain text is used for column width calculation, colored text for display
 - **Table rendering** — `make_table()` builds formatted rows and computes column widths; `print_section()` prints a labeled section with header and aligned rows
 - **Ownership grouping** — repos are split into owned vs other based on GitHub username (from `git config --global github.user` or `gh` CLI); repos with no remote are assumed owned
 - **Duplicate detection** — `build_duplicate_labels()` assigns `[N]` markers to repos sharing the same remote URL

@@ -88,31 +88,56 @@ def owner_from_remote_url(remote_url):
         return remote_url.split("github.com/", 1)[1].split("/")[0]
     return None
 
+def _ahead_behind(ahead_ref, behind_ref, path):
+    """Return (ahead, behind) commit counts relative to HEAD.
+    ahead  = commits in HEAD not reachable from ahead_ref
+    behind = commits in behind_ref not reachable from HEAD
+    These are the same ref for tracking branches, but differ for merge-base comparisons.
+    """
+    ahead_out, _, rc = run_git(["rev-list", f"{ahead_ref}..HEAD", "--count"], path)
+    if rc != 0 or not ahead_out.isdigit():
+        return None, None
+    behind_out, _, _ = run_git(["rev-list", f"HEAD..{behind_ref}", "--count"], path)
+    behind = int(behind_out) if behind_out.isdigit() else None
+    return int(ahead_out), behind
+
 def check_repo(path):
     stdout, _, _ = run_git(["status", "--porcelain"], path)
     lines = stdout.splitlines() if stdout else []
     modified_count  = sum(1 for line in lines if not line.startswith("??"))
     untracked_count = sum(1 for line in lines if line.startswith("??"))
 
-    _, _, rc = run_git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], path)
-    has_upstream = rc == 0
+    branch_out, _, _ = run_git(["branch", "--show-current"], path)
+    default_ref = f"origin/{branch_out}" if branch_out else None
 
-    ahead = behind = None
-    no_upstream = False
+    def result(ahead, behind, used_ref=None):
+        # Only surface the ref if it differs from origin/<current-branch>
+        compare_ref = used_ref if used_ref != default_ref else None
+        return dict(modified=modified_count, untracked=untracked_count,
+                    ahead=ahead, behind=behind, compare_ref=compare_ref)
 
-    if has_upstream:
-        ahead_output, _, _ = run_git(["rev-list", "@{u}..HEAD", "--count"], path)
-        ahead = int(ahead_output) if ahead_output.isdigit() else 0
-        behind_output, _, _ = run_git(["rev-list", "HEAD..@{u}", "--count"], path)
-        behind = int(behind_output) if behind_output.isdigit() else 0
-    else:
-        log_output, _, rc = run_git(["log", "--oneline", "-1"], path)
-        no_upstream = rc == 0 and bool(log_output)
+    # Priority 1: configured tracking upstream (@{u})
+    upstream_out, _, rc = run_git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], path)
+    if rc == 0:
+        ahead, behind = _ahead_behind("@{u}", "@{u}", path)
+        return result(ahead, behind, used_ref=upstream_out)
 
-    return dict(
-        modified=modified_count, untracked=untracked_count,
-        ahead=ahead, behind=behind, no_upstream=no_upstream,
-    )
+    # Priority 2: origin/<current-branch>
+    if default_ref:
+        ahead, behind = _ahead_behind(default_ref, default_ref, path)
+        if ahead is not None:
+            return result(ahead, behind, used_ref=default_ref)
+
+    # Priority 3: merge-base with origin/main or origin/master
+    for main_ref in ("origin/main", "origin/master"):
+        base_out, _, rc = run_git(["merge-base", "HEAD", main_ref], path)
+        if rc != 0 or not base_out:
+            continue
+        ahead, behind = _ahead_behind(base_out, main_ref, path)
+        if ahead is not None:
+            return result(ahead, behind, used_ref=main_ref)
+
+    return result(None, None)
 
 # ── Cell formatters ──────────────────────────────────────────────────────────
 # Each returns (plain_text, colored_text). Plain text is used for column width
@@ -130,11 +155,17 @@ def fmt_untracked(count):
     text = f"{count} untracked"
     return text, colorize(text, YELLOW)
 
-def fmt_remote(ahead, no_upstream):
-    if no_upstream:
-        text = "no upstream"
-        return text, colorize(text, DIM)
-    if ahead is None or ahead == 0:
+def fmt_has_remote(remote_url, compare_ref):
+    if not remote_url:
+        return "none", colorize("none", DIM)
+    if compare_ref:
+        return compare_ref, colorize(compare_ref, DIM)
+    return "✔", colorize("✔", GREEN)
+
+def fmt_unpushed(ahead):
+    if ahead is None:
+        return "–", colorize("–", DIM)
+    if ahead == 0:
         return "✔", colorize("✔", GREEN)
     text = f"{ahead} unpushed"
     return text, colorize(text, RED)
@@ -224,7 +255,7 @@ def main():
         return name
 
     COLUMN_SEPARATOR = "  "
-    HEADERS = ["repo", "changes", "untracked", "remote", "behind"]
+    HEADERS = ["repo", "changes", "untracked", "remote", "unpushed", "behind"]
 
     def make_table(subset):
         table = [
@@ -232,10 +263,11 @@ def main():
                 display_name(name),
                 fmt_modified(data["modified"]),
                 fmt_untracked(data["untracked"]),
-                fmt_remote(data["ahead"], data["no_upstream"]),
+                fmt_has_remote(remote_url, data["compare_ref"]),
+                fmt_unpushed(data["ahead"]),
                 fmt_behind(data["behind"]),
             )
-            for name, data, _, _ in subset
+            for name, data, _, remote_url in subset
         ]
         widths = [len(header) for header in HEADERS]
         for row in table:
