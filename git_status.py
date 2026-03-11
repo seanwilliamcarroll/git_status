@@ -270,8 +270,8 @@ def main():
     COLUMN_SEPARATOR = "  "
     HEADERS = ["repo", "branch", "dirty", "untracked", "remote", "unpushed", "behind"]
 
-    def make_table(subset):
-        table = [
+    def format_rows(subset):
+        return [
             (
                 display_name(name),
                 fmt_branch(data["branch"]),
@@ -283,17 +283,19 @@ def main():
             )
             for name, data, _, remote_url in subset
         ]
-        widths = [len(header) for header in HEADERS]
-        for row in table:
-            widths[0] = max(widths[0], len(row[0]))
-            for col_index, (plain, _) in enumerate(row[1:], 1):
-                widths[col_index] = max(widths[col_index], len(plain))
-        return table, widths
 
-    def print_section(label, subset):
-        if not subset:
+    def compute_widths(all_tables):
+        widths = [len(header) for header in HEADERS]
+        for table in all_tables:
+            for row in table:
+                widths[0] = max(widths[0], len(row[0]))
+                for col_index, (plain, _) in enumerate(row[1:], 1):
+                    widths[col_index] = max(widths[col_index], len(plain))
+        return widths
+
+    def print_section(label, table, widths):
+        if not table:
             return
-        table, widths = make_table(subset)
         total_width = sum(widths) + len(COLUMN_SEPARATOR) * (len(HEADERS) - 1)
 
         heading = f"── {label} "
@@ -313,12 +315,17 @@ def main():
                  if owner is None or owner.lower() == github_user.lower()]
         other = [(name, data, owner, url) for name, data, owner, url in rows
                  if owner is not None and owner.lower() != github_user.lower()]
-        print_section(github_user, owned)
+        owned_table = format_rows(owned)
+        other_table = format_rows(other)
+        widths = compute_widths([owned_table, other_table])
+        print_section(github_user, owned_table, widths)
         if owned and other:
             print()
-        print_section("other", other)
+        print_section("other", other_table, widths)
     else:
-        print_section("repos", rows)
+        table = format_rows(rows)
+        widths = compute_widths([table])
+        print_section("repos", table, widths)
 
 
 if __name__ == "__main__":
