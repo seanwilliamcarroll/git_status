@@ -108,7 +108,7 @@ def _ahead_behind(ahead_ref, behind_ref, path):
 def check_repo(path):
     stdout, _, _ = run_git(["status", "--porcelain"], path)
     lines = stdout.splitlines() if stdout else []
-    modified_count  = sum(1 for line in lines if not line.startswith("??"))
+    dirty_count  = sum(1 for line in lines if not line.startswith("??"))
     untracked_count = sum(1 for line in lines if line.startswith("??"))
 
     branch_out, _, _ = run_git(["branch", "--show-current"], path)
@@ -117,7 +117,7 @@ def check_repo(path):
     def result(ahead, behind, used_ref=None):
         # Only surface the ref if it differs from origin/<current-branch>
         compare_ref = used_ref if used_ref != default_ref else None
-        return dict(modified=modified_count, untracked=untracked_count,
+        return dict(dirty=dirty_count, untracked=untracked_count,
                     branch=branch_out or "(detached)",
                     ahead=ahead, behind=behind, compare_ref=compare_ref)
 
@@ -153,10 +153,10 @@ def fmt_branch(name):
         return name, colorize(name, DIM)
     return name, name
 
-def fmt_modified(count):
+def fmt_dirty(count):
     if count == 0:
         return "✔", colorize("✔", GREEN)
-    text = f"{count} modified"
+    text = f"{count} dirty"
     return text, colorize(text, YELLOW)
 
 def fmt_untracked(count):
@@ -268,14 +268,14 @@ def main():
         return name
 
     COLUMN_SEPARATOR = "  "
-    HEADERS = ["repo", "branch", "changes", "untracked", "remote", "unpushed", "behind"]
+    HEADERS = ["repo", "branch", "dirty", "untracked", "remote", "unpushed", "behind"]
 
     def make_table(subset):
         table = [
             (
                 display_name(name),
                 fmt_branch(data["branch"]),
-                fmt_modified(data["modified"]),
+                fmt_dirty(data["dirty"]),
                 fmt_untracked(data["untracked"]),
                 fmt_has_remote(remote_url, data["compare_ref"]),
                 fmt_unpushed(data["ahead"]),
