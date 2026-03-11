@@ -65,7 +65,7 @@ def find_repos(base, directory, depth_remaining=None, counter=None):
             continue
         if is_git_repo(path):
             repos.append((os.path.relpath(path, base), path))
-        elif depth_remaining != 0:
+        elif depth_remaining is not None and depth_remaining != 0:
             next_depth = depth_remaining - 1 if depth_remaining > 0 else depth_remaining
             repos.extend(find_repos(base, path, next_depth, counter))
     return repos
