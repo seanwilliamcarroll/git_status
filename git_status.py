@@ -6,6 +6,13 @@ import subprocess
 import sys
 from collections import Counter
 
+# ── Constants ────────────────────────────────────────────────────────────────
+
+GITHUB_SSH_PREFIX = "git@github.com:"
+GITHUB_HTTPS_MARKER = "github.com/"
+DEFAULT_BRANCHES = ("main", "master")
+REMOTE_NAME = "origin"
+
 # ── ANSI ─────────────────────────────────────────────────────────────────────
 
 RESET  = "\033[0m"
@@ -49,56 +56,60 @@ def get_github_user():
         pass
     return None
 
-def find_repos(base, directory, depth_remaining=None, counter=None):
-    """Return (rel_name, abs_path) for git repos under directory.
-    depth_remaining: None = no recursion, -1 = unlimited, N > 0 = N more levels.
-    Stops descending into a directory the moment it's identified as a git repo.
+def _scan_dirs(directory, base, depth_remaining=None):
+    """Yield (rel_name, abs_path) for git repos under directory.
+    Pure traversal — no progress reporting.
     """
     try:
         entries = sorted(os.listdir(directory))
     except PermissionError:
-        return []
-    if counter is not None:
-        counter[0] += 1
-        msg = f"  Searching... {counter[0]} directories scanned"
-        print(f"\r{msg:<60}", end="", flush=True, file=sys.stderr)
-    repos = []
+        return
     for entry in entries:
         path = os.path.join(directory, entry)
         if not os.path.isdir(path):
             continue
         if is_git_repo(path):
-            repos.append((os.path.relpath(path, base), path))
+            yield (os.path.relpath(path, base), path)
         elif depth_remaining is not None and depth_remaining != 0:
             next_depth = depth_remaining - 1 if depth_remaining > 0 else depth_remaining
-            repos.extend(find_repos(base, path, next_depth, counter))
+            yield from _scan_dirs(path, base, next_depth)
+
+def find_repos(base, directory, depth_remaining=None, counter=None):
+    """Return list of (rel_name, abs_path) for git repos under directory.
+    Wraps _scan_dirs with optional progress reporting.
+    """
+    repos = []
+    for rel_name, abs_path in _scan_dirs(directory, base, depth_remaining):
+        if counter is not None:
+            counter[0] += 1
+            msg = f"  Searching... {counter[0]} repos found"
+            print(f"\r{msg:<60}", end="", flush=True, file=sys.stderr)
+        repos.append((rel_name, abs_path))
     return repos
 
 def get_remote_url(path):
     """Return the raw origin remote URL, or None."""
-    stdout, _, rc = run_git(["remote", "get-url", "origin"], cwd=path)
+    stdout, _, rc = run_git(["remote", "get-url", REMOTE_NAME], cwd=path)
     return stdout if rc == 0 and stdout else None
 
-def owner_from_remote_url(remote_url):
+def owner_from_github_url(remote_url):
     """Extract the GitHub owner from a remote URL, or return None."""
     if not remote_url:
         return None
-    # git@github.com:owner/repo.git
-    if remote_url.startswith("git@github.com:"):
-        parts = remote_url[len("git@github.com:"):].split("/")
+    if remote_url.startswith(GITHUB_SSH_PREFIX):
+        parts = remote_url[len(GITHUB_SSH_PREFIX):].split("/")
         return parts[0] if parts else None
-    # https://github.com/owner/repo.git
-    if "github.com/" in remote_url:
-        return remote_url.split("github.com/", 1)[1].split("/")[0]
+    if GITHUB_HTTPS_MARKER in remote_url:
+        return remote_url.split(GITHUB_HTTPS_MARKER, 1)[1].split("/")[0]
     return None
 
-def _ahead_behind(ahead_ref, behind_ref, path):
+def _ahead_behind(ref, path, behind_ref=None):
     """Return (ahead, behind) commit counts relative to HEAD.
-    ahead  = commits in HEAD not reachable from ahead_ref
-    behind = commits in behind_ref not reachable from HEAD
-    These are the same ref for tracking branches, but differ for merge-base comparisons.
+    ahead  = commits in HEAD not reachable from ref
+    behind = commits in behind_ref (defaults to ref) not reachable from HEAD
     """
-    ahead_out, _, rc = run_git(["rev-list", f"{ahead_ref}..HEAD", "--count"], path)
+    behind_ref = behind_ref or ref
+    ahead_out, _, rc = run_git(["rev-list", f"{ref}..HEAD", "--count"], path)
     if rc != 0 or not ahead_out.isdigit():
         return None, None
     behind_out, _, _ = run_git(["rev-list", f"HEAD..{behind_ref}", "--count"], path)
@@ -112,10 +123,9 @@ def check_repo(path):
     untracked_count = sum(1 for line in lines if line.startswith("??"))
 
     branch_out, _, _ = run_git(["branch", "--show-current"], path)
-    default_ref = f"origin/{branch_out}" if branch_out else None
+    default_ref = f"{REMOTE_NAME}/{branch_out}" if branch_out else None
 
-    def result(ahead, behind, used_ref=None):
-        # Only surface the ref if it differs from origin/<current-branch>
+    def _make_result(ahead, behind, used_ref=None):
         compare_ref = used_ref if used_ref != default_ref else None
         return dict(dirty=dirty_count, untracked=untracked_count,
                     branch=branch_out or "(detached)",
@@ -124,32 +134,33 @@ def check_repo(path):
     # Priority 1: configured tracking upstream (@{u})
     upstream_out, _, rc = run_git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], path)
     if rc == 0:
-        ahead, behind = _ahead_behind("@{u}", "@{u}", path)
-        return result(ahead, behind, used_ref=upstream_out)
+        ahead, behind = _ahead_behind("@{u}", path)
+        return _make_result(ahead, behind, used_ref=upstream_out)
 
     # Priority 2: origin/<current-branch>
     if default_ref:
-        ahead, behind = _ahead_behind(default_ref, default_ref, path)
+        ahead, behind = _ahead_behind(default_ref, path)
         if ahead is not None:
-            return result(ahead, behind, used_ref=default_ref)
+            return _make_result(ahead, behind, used_ref=default_ref)
 
     # Priority 3: merge-base with origin/main or origin/master
-    for main_ref in ("origin/main", "origin/master"):
+    for main_branch in DEFAULT_BRANCHES:
+        main_ref = f"{REMOTE_NAME}/{main_branch}"
         base_out, _, rc = run_git(["merge-base", "HEAD", main_ref], path)
         if rc != 0 or not base_out:
             continue
-        ahead, behind = _ahead_behind(base_out, main_ref, path)
+        ahead, behind = _ahead_behind(base_out, path, behind_ref=main_ref)
         if ahead is not None:
-            return result(ahead, behind, used_ref=main_ref)
+            return _make_result(ahead, behind, used_ref=main_ref)
 
-    return result(None, None)
+    return _make_result(None, None)
 
 # ── Cell formatters ──────────────────────────────────────────────────────────
 # Each returns (plain_text, colored_text). Plain text is used for column width
 # calculations; colored text is what gets printed.
 
 def fmt_branch(name):
-    if name in ("main", "master"):
+    if name in DEFAULT_BRANCHES:
         return name, colorize(name, DIM)
     return name, name
 
@@ -262,7 +273,7 @@ def main():
     for name, path in repos:
         data = check_repo(path)
         remote_url = get_remote_url(path)
-        owner = owner_from_remote_url(remote_url)
+        owner = owner_from_github_url(remote_url)
         rows.append((name, data, owner, remote_url))
 
     duplicate_labels, url_by_group = build_duplicate_labels(rows)
