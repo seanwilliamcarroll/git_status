@@ -118,6 +118,7 @@ def check_repo(path):
         # Only surface the ref if it differs from origin/<current-branch>
         compare_ref = used_ref if used_ref != default_ref else None
         return dict(modified=modified_count, untracked=untracked_count,
+                    branch=branch_out or "(detached)",
                     ahead=ahead, behind=behind, compare_ref=compare_ref)
 
     # Priority 1: configured tracking upstream (@{u})
@@ -146,6 +147,11 @@ def check_repo(path):
 # ── Cell formatters ──────────────────────────────────────────────────────────
 # Each returns (plain_text, colored_text). Plain text is used for column width
 # calculations; colored text is what gets printed.
+
+def fmt_branch(name):
+    if name in ("main", "master"):
+        return name, colorize(name, DIM)
+    return name, name
 
 def fmt_modified(count):
     if count == 0:
@@ -262,12 +268,13 @@ def main():
         return name
 
     COLUMN_SEPARATOR = "  "
-    HEADERS = ["repo", "changes", "untracked", "remote", "unpushed", "behind"]
+    HEADERS = ["repo", "branch", "changes", "untracked", "remote", "unpushed", "behind"]
 
     def make_table(subset):
         table = [
             (
                 display_name(name),
+                fmt_branch(data["branch"]),
                 fmt_modified(data["modified"]),
                 fmt_untracked(data["untracked"]),
                 fmt_has_remote(remote_url, data["compare_ref"]),
