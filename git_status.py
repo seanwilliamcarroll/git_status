@@ -172,17 +172,21 @@ def fmt_has_remote(remote_url, compare_ref):
         return compare_ref, colorize(compare_ref, DIM)
     return "✔", colorize("✔", GREEN)
 
-def fmt_unpushed(ahead):
-    if ahead is None:
+def fmt_unpushed(ahead, has_remote):
+    if not has_remote:
         return "–", colorize("–", DIM)
+    if ahead is None:
+        return "?", colorize("?", DIM)
     if ahead == 0:
         return "✔", colorize("✔", GREEN)
     text = f"{ahead} unpushed"
     return text, colorize(text, RED)
 
-def fmt_behind(behind):
-    if behind is None:
+def fmt_behind(behind, has_remote):
+    if not has_remote:
         return "–", colorize("–", DIM)
+    if behind is None:
+        return "?", colorize("?", DIM)
     if behind == 0:
         return "✔", colorize("✔", GREEN)
     text = f"{behind} behind"
@@ -278,8 +282,8 @@ def main():
                 fmt_dirty(data["dirty"]),
                 fmt_untracked(data["untracked"]),
                 fmt_has_remote(remote_url, data["compare_ref"]),
-                fmt_unpushed(data["ahead"]),
-                fmt_behind(data["behind"]),
+                fmt_unpushed(data["ahead"], remote_url is not None),
+                fmt_behind(data["behind"], remote_url is not None),
             )
             for name, data, _, remote_url in subset
         ]
