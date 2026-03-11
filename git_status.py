@@ -15,7 +15,11 @@ GREEN  = "\033[32m"
 YELLOW = "\033[33m"
 RED    = "\033[31m"
 
+USE_COLOR = True  # set in main() before any output
+
 def colorize(text, *codes):
+    if not USE_COLOR:
+        return str(text)
     return "".join(codes) + str(text) + RESET
 
 # ── Git / GitHub helpers ──────────────────────────────────────────────────────
@@ -201,6 +205,9 @@ def build_duplicate_labels(rows):
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 def main():
+    global USE_COLOR
+    USE_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+
     parser = argparse.ArgumentParser(
         description="Report git status of immediate subdirectories."
     )
