@@ -83,10 +83,7 @@ def get_repo_owner(path):
         return out.split("github.com/", 1)[1].split("/")[0]
     return None
 
-def check_repo(path, fetch):
-    if fetch:
-        run_git(["fetch", "--all", "--quiet"], path)
-
+def check_repo(path):
     stdout, _, _ = run_git(["status", "--porcelain"], path)
     lines = stdout.splitlines() if stdout else []
     n_modified  = sum(1 for l in lines if not l.startswith("??"))
@@ -171,17 +168,26 @@ def main():
     repos = find_repos(directory, directory, depth_remaining=args.recurse, counter=counter)
     if counter is not None:
         print(f"\r{'':<60}\r", end="", flush=True, file=sys.stderr)
+        print(f"Searched {counter[0]} directories, found {len(repos)} repo(s).")
 
     if not repos:
         print("No git repositories found.")
         return
+
+    if args.fetch_all:
+        for i, (_, path) in enumerate(repos, 1):
+            msg = f"  Fetching... {i}/{len(repos)}"
+            print(f"\r{msg:<60}", end="", flush=True, file=sys.stderr)
+            run_git(["fetch", "--all", "--quiet"], path)
+        print(f"\r{'':<60}\r", end="", flush=True, file=sys.stderr)
+        print(f"Fetched {len(repos)} repo(s).")
 
     github_user = get_github_user()
 
     # Gather data; attach owner for grouping
     rows = []
     for name, path in repos:
-        data = check_repo(path, fetch=args.fetch_all)
+        data = check_repo(path)
         owner = get_repo_owner(path)
         rows.append((name, data, owner))
 
