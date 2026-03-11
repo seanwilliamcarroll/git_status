@@ -44,14 +44,19 @@ def get_github_user():
         pass
     return None
 
-def find_repos(base, directory, recurse):
+def find_repos(base, directory, depth_remaining=None, counter=None):
     """Return (rel_name, abs_path) for git repos under directory.
+    depth_remaining: None = no recursion, -1 = unlimited, N > 0 = N more levels.
     Stops descending into a directory the moment it's identified as a git repo.
     """
     try:
         entries = sorted(os.listdir(directory))
     except PermissionError:
         return []
+    if counter is not None:
+        counter[0] += 1
+        msg = f"  Searching... {counter[0]} directories scanned"
+        print(f"\r{msg:<60}", end="", flush=True, file=sys.stderr)
     repos = []
     for entry in entries:
         path = os.path.join(directory, entry)
@@ -59,8 +64,9 @@ def find_repos(base, directory, recurse):
             continue
         if is_git_repo(path):
             repos.append((os.path.relpath(path, base), path))
-        elif recurse:
-            repos.extend(find_repos(base, path, recurse))
+        elif depth_remaining != 0:
+            next_depth = depth_remaining - 1 if depth_remaining > 0 else depth_remaining
+            repos.extend(find_repos(base, path, next_depth, counter))
     return repos
 
 def get_repo_owner(path):
@@ -151,8 +157,8 @@ def main():
         help="Run git fetch --all on each repo before checking remote status",
     )
     parser.add_argument(
-        "--recurse", action="store_true",
-        help="Recurse into non-git directories to find nested repos",
+        "--recurse", nargs="?", const=-1, type=int, metavar="DEPTH",
+        help="Recurse into non-git directories; optional max depth (default: unlimited)",
     )
     args = parser.parse_args()
 
@@ -161,7 +167,10 @@ def main():
         print(f"error: '{directory}' is not a directory", file=sys.stderr)
         sys.exit(1)
 
-    repos = find_repos(directory, directory, recurse=args.recurse)
+    counter = [0] if args.recurse is not None else None
+    repos = find_repos(directory, directory, depth_remaining=args.recurse, counter=counter)
+    if counter is not None:
+        print(f"\r{'':<60}\r", end="", flush=True, file=sys.stderr)
 
     if not repos:
         print("No git repositories found.")
