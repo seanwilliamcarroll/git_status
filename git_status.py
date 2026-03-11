@@ -327,7 +327,9 @@ def main():
             colorize(HEADERS[i].ljust(widths[i]), BOLD, DIM)
             for i in range(len(HEADERS))
         ))
-        for row in table:
+        for idx, row in enumerate(table):
+            if idx % 5 == 0:
+                print(colorize("-" * total_width, DIM))
             repo_plain, repo_colored = row[0]
             if "\n" in repo_colored:
                 p1, p2 = repo_plain.split("\n")
