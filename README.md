@@ -3,7 +3,7 @@
 Scan a directory for git repos and report their status at a glance.
 
 For each repo found, shows:
-- **Branch** — current branch (dimmed if `main`/`master`)
+- **Repo** — repo name with current branch as `repo:branch` (`:main`/`:master` dimmed)
 - **Dirty** — staged/unstaged modifications to tracked files
 - **Untracked** — files not in `.gitignore`
 - **Remote** — whether the repo has a configured remote (shows the comparison ref if it differs from `origin/<branch>`)
