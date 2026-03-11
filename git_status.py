@@ -210,7 +210,8 @@ def build_duplicate_labels(rows):
                 group_number_by_url[url] = len(group_number_by_url) + 1
             label_by_name[name] = group_number_by_url[url]
 
-    return label_by_name
+    url_by_group = {num: url for url, num in group_number_by_url.items()}
+    return label_by_name, url_by_group
 
 # ── Main ─────────────────────────────────────────────────────────────────────
 
@@ -264,7 +265,7 @@ def main():
         owner = owner_from_remote_url(remote_url)
         rows.append((name, data, owner, remote_url))
 
-    duplicate_labels = build_duplicate_labels(rows)
+    duplicate_labels, url_by_group = build_duplicate_labels(rows)
 
     def display_name(name):
         if name in duplicate_labels:
@@ -330,6 +331,17 @@ def main():
         table = format_rows(rows)
         widths = compute_widths([table])
         print_section("repos", table, widths)
+
+    # Print duplicate legend
+    if url_by_group:
+        print()
+        max_num_width = len(str(max(url_by_group)))
+        total_width = sum(widths) + len(COLUMN_SEPARATOR) * (len(HEADERS) - 1)
+        heading = "── duplicates "
+        print(colorize(heading + "─" * max(0, total_width - len(heading)), DIM))
+        for num in sorted(url_by_group):
+            label = f"[{num}]".rjust(max_num_width + 2)
+            print(f"{label} {url_by_group[num]}")
 
 
 if __name__ == "__main__":
