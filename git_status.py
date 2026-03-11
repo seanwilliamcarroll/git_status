@@ -59,14 +59,17 @@ def get_github_user():
         pass
     return None
 
-def _scan_dirs(directory, base, depth_remaining=None):
+def _scan_dirs(directory, base, depth_remaining=None, dir_counter=None):
     """Yield (rel_name, abs_path) for git repos under directory.
-    Pure traversal — no progress reporting.
+    Pure traversal — no progress reporting. Increments dir_counter[0]
+    for each directory visited (if provided).
     """
     try:
         entries = sorted(os.listdir(directory))
     except PermissionError:
         return
+    if dir_counter is not None:
+        dir_counter[0] += 1
     for entry in entries:
         path = os.path.join(directory, entry)
         if not os.path.isdir(path):
@@ -75,17 +78,17 @@ def _scan_dirs(directory, base, depth_remaining=None):
             yield (os.path.relpath(path, base), path)
         elif depth_remaining is not None and depth_remaining != 0:
             next_depth = depth_remaining - 1 if depth_remaining > 0 else depth_remaining
-            yield from _scan_dirs(path, base, next_depth)
+            yield from _scan_dirs(path, base, next_depth, dir_counter)
 
 def find_repos(base, directory, depth_remaining=None, counter=None):
     """Return list of (rel_name, abs_path) for git repos under directory.
     Wraps _scan_dirs with optional progress reporting.
+    counter: if provided, a [dirs_scanned] list that gets updated.
     """
     repos = []
-    for rel_name, abs_path in _scan_dirs(directory, base, depth_remaining):
+    for rel_name, abs_path in _scan_dirs(directory, base, depth_remaining, counter):
         if counter is not None:
-            counter[0] += 1
-            msg = f"  Searching... {counter[0]} repos found"
+            msg = f"  Searching... {counter[0]} directories scanned"
             print(f"\r{msg:<60}", end="", flush=True, file=sys.stderr)
         repos.append((rel_name, abs_path))
     return repos
