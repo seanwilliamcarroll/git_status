@@ -4,6 +4,7 @@ import argparse
 import os
 import subprocess
 import sys
+from collections import Counter
 
 # ── ANSI ─────────────────────────────────────────────────────────────────────
 
@@ -69,10 +70,15 @@ def find_repos(base, directory, depth_remaining=None, counter=None):
             repos.extend(find_repos(base, path, next_depth, counter))
     return repos
 
+def get_remote_url(path):
+    """Return the raw origin remote URL, or None."""
+    out, _, rc = run_git(["remote", "get-url", "origin"], cwd=path)
+    return out if rc == 0 and out else None
+
 def get_repo_owner(path):
     """Return the GitHub owner extracted from the origin remote URL, or None."""
-    out, _, rc = run_git(["remote", "get-url", "origin"], cwd=path)
-    if rc != 0 or not out:
+    out = get_remote_url(path)
+    if not out:
         return None
     # git@github.com:owner/repo.git
     if out.startswith("git@github.com:"):
@@ -184,24 +190,41 @@ def main():
 
     github_user = get_github_user()
 
-    # Gather data; attach owner for grouping
+    # Gather data; attach owner and remote URL for grouping
     rows = []
     for name, path in repos:
         data = check_repo(path)
         owner = get_repo_owner(path)
-        rows.append((name, data, owner))
+        remote_url = get_remote_url(path)
+        rows.append((name, data, owner, remote_url))
+
+    # Assign duplicate markers: repos sharing a remote URL get the same [N]
+    url_counts = Counter(r[3] for r in rows if r[3] is not None)
+    dup_urls = {url for url, count in url_counts.items() if count > 1}
+    dup_index = {}
+    dup_label = {}
+    for name, _, _, url in rows:
+        if url in dup_urls and url not in dup_index:
+            dup_index[url] = len(dup_index) + 1
+        if url in dup_index:
+            dup_label[name] = dup_index[url]
+
+    def display_name(name):
+        if name in dup_label:
+            return f"{name} [{dup_label[name]}]"
+        return name
 
     def make_table(subset):
         HEADERS = ["repo", "changes", "untracked", "remote", "behind"]
         table = [
             (
-                name,
+                display_name(name),
                 fmt_modified(d["modified"]),
                 fmt_untracked(d["untracked"]),
                 fmt_remote(d["ahead"], d["no_upstream"]),
                 fmt_behind(d["behind"]),
             )
-            for name, d, _ in subset
+            for name, d, _, _ in subset
         ]
         widths = [len(h) for h in HEADERS]
         for row in table:
@@ -231,9 +254,9 @@ def main():
             print(SEP.join(parts))
 
     if github_user:
-        owned = [(n, d, o) for n, d, o in rows
+        owned = [(n, d, o, u) for n, d, o, u in rows
                  if o is None or o.lower() == github_user.lower()]
-        other = [(n, d, o) for n, d, o in rows
+        other = [(n, d, o, u) for n, d, o, u in rows
                  if o is not None and o.lower() != github_user.lower()]
         print_section(github_user, owned)
         if owned and other:
