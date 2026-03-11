@@ -14,7 +14,7 @@ DEFAULT_BRANCHES = ("main", "master")
 REMOTE_NAME = "origin"
 
 COLUMN_SEPARATOR = "  "
-HEADERS = ["repo", "branch", "dirty", "untracked", "remote", "unpushed", "behind"]
+HEADERS = ["repo", "dirty", "untracked", "remote", "unpushed", "behind"]
 
 # ── ANSI ─────────────────────────────────────────────────────────────────────
 
@@ -164,11 +164,6 @@ def check_repo(path):
 # Each returns (plain_text, colored_text). Plain text is used for column width
 # calculations; colored text is what gets printed.
 
-def fmt_branch(name):
-    if name in DEFAULT_BRANCHES:
-        return name, colorize(name, DIM)
-    return name, name
-
 def fmt_dirty(count):
     if count == 0:
         return "✔", colorize("✔", GREEN)
@@ -283,16 +278,20 @@ def main():
 
     duplicate_labels, url_by_group = build_duplicate_labels(rows)
 
-    def display_name(name):
-        if name in duplicate_labels:
-            return f"{name} [{duplicate_labels[name]}]"
-        return name
+    def fmt_repo(name, branch):
+        suffix = f":{branch}"
+        dup = f" [{duplicate_labels[name]}]" if name in duplicate_labels else ""
+        plain = name + suffix + dup
+        if branch in DEFAULT_BRANCHES:
+            colored = colorize(name, BOLD) + colorize(suffix, DIM) + dup
+        else:
+            colored = colorize(name, BOLD) + suffix + dup
+        return plain, colored
 
     def format_rows(subset):
         return [
             (
-                display_name(name),
-                fmt_branch(data["branch"]),
+                fmt_repo(name, data["branch"]),
                 fmt_dirty(data["dirty"]),
                 fmt_untracked(data["untracked"]),
                 fmt_has_remote(remote_url, data["compare_ref"]),
@@ -306,8 +305,7 @@ def main():
         widths = [len(header) for header in HEADERS]
         for table in all_tables:
             for row in table:
-                widths[0] = max(widths[0], len(row[0]))
-                for col_index, (plain, _) in enumerate(row[1:], 1):
+                for col_index, (plain, _) in enumerate(row):
                     widths[col_index] = max(widths[col_index], len(plain))
         return widths
 
@@ -322,10 +320,10 @@ def main():
             colorize(HEADERS[i].ljust(widths[i]), BOLD, DIM)
             for i in range(len(HEADERS))
         ))
-        for repo_name, *columns in table:
-            parts = [colorize(repo_name.ljust(widths[0]), BOLD)]
-            for col_index, (plain, colored) in enumerate(columns):
-                parts.append(colored + " " * (widths[col_index + 1] - len(plain)))
+        for row in table:
+            parts = []
+            for col_index, (plain, colored) in enumerate(row):
+                parts.append(colored + " " * (widths[col_index] - len(plain)))
             print(COLUMN_SEPARATOR.join(parts))
 
     if github_user:
