@@ -42,10 +42,10 @@ def get_github_user():
         return stdout
     try:
         result = subprocess.run(["gh", "api", "user", "--jq", ".login"],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, timeout=2)
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.strip()
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
     return None
 
