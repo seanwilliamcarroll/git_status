@@ -13,6 +13,9 @@ GITHUB_HTTPS_MARKER = "github.com/"
 DEFAULT_BRANCHES = ("main", "master")
 REMOTE_NAME = "origin"
 
+COLUMN_SEPARATOR = "  "
+HEADERS = ["repo", "branch", "dirty", "untracked", "remote", "unpushed", "behind"]
+
 # ── ANSI ─────────────────────────────────────────────────────────────────────
 
 RESET  = "\033[0m"
@@ -283,9 +286,6 @@ def main():
             return f"{name} [{duplicate_labels[name]}]"
         return name
 
-    COLUMN_SEPARATOR = "  "
-    HEADERS = ["repo", "branch", "dirty", "untracked", "remote", "unpushed", "behind"]
-
     def format_rows(subset):
         return [
             (
@@ -317,7 +317,7 @@ def main():
         heading = f"── {label} "
         print(colorize(heading + "─" * max(0, total_width - len(heading)), DIM))
         print(COLUMN_SEPARATOR.join(
-            colorize(HEADERS[i].upper().ljust(widths[i]), BOLD, DIM)
+            colorize(HEADERS[i].ljust(widths[i]), BOLD, DIM)
             for i in range(len(HEADERS))
         ))
         for repo_name, *columns in table:
